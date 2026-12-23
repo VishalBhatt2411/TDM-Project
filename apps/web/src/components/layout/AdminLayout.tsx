@@ -4,6 +4,7 @@ import { useAdminAuth } from "@/context/admin-auth-context";
 import { cn } from "@/lib/utils";
 import { RouteErrorBoundary } from "@/components/RouteErrorBoundary";
 import { STAFF_ROLE_OPTIONS, staffRoleLabel } from "@/lib/permissions";
+import { MAIN_CONTENT_ID, SkipLink } from "@/components/layout/SkipLink";
 
 interface NavItem {
   to: string;
@@ -46,6 +47,7 @@ export function AdminLayout() {
 
   return (
     <div className="flex min-h-screen flex-col bg-muted/30 md:flex-row">
+      <SkipLink />
       <aside className="flex w-full flex-col border-b bg-background md:w-64 md:shrink-0 md:border-b-0 md:border-r">
         <div className="flex items-center gap-2 border-b px-5 py-4">
           <ShieldCheck className="h-5 w-5 text-primary" />
@@ -59,6 +61,7 @@ export function AdminLayout() {
               <Link
                 key={item.to}
                 to={item.to}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium",
                   isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
@@ -83,7 +86,7 @@ export function AdminLayout() {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-x-auto">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="min-w-0 flex-1 overflow-x-auto focus:outline-none">
         <RouteErrorBoundary key={location.pathname}>
           <Outlet />
         </RouteErrorBoundary>

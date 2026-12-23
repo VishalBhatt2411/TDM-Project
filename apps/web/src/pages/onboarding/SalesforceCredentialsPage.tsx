@@ -54,7 +54,7 @@ export function SalesforceCredentialsPage() {
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <KeyRound className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Connect Your Salesforce Org</CardTitle>
+          <CardTitle as="h1">Connect Your Salesforce Org</CardTitle>
           <CardDescription>Paste the Consumer Key and Consumer Secret from the Connected App you just created.</CardDescription>
         </CardHeader>
         <CardContent>

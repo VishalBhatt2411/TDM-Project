@@ -29,7 +29,7 @@ export function ForgotPasswordPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <KeyRound className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Reset Password</CardTitle>
+          <CardTitle as="h1">Reset Password</CardTitle>
           <CardDescription>We'll email you a secure link to set a new password.</CardDescription>
         </CardHeader>
         <CardContent>

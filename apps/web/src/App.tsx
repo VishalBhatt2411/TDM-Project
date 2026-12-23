@@ -7,6 +7,7 @@ import { lazyPage } from "@/lib/lazy-page";
 import { HomePage } from "@/pages/HomePage";
 import { VehiclesPage } from "@/pages/VehiclesPage";
 import { VehicleDetailPage } from "@/pages/VehicleDetailPage";
+import { useRouteAnnouncer } from "@/hooks/use-route-announcer";
 
 const RegisterPage = lazyPage(() => import("@/pages/RegisterPage"), "RegisterPage");
 const VerifyOtpPage = lazyPage(() => import("@/pages/VerifyOtpPage"), "VerifyOtpPage");
@@ -41,6 +42,7 @@ const ResumeOnboardingPage = lazyPage(() => import("@/pages/onboarding/ResumeOnb
 const PlatformConsolePage = lazyPage(() => import("@/pages/platform/PlatformConsolePage"), "PlatformConsolePage");
 
 export function App() {
+  useRouteAnnouncer();
   return (
     <Routes>
       <Route element={<AppLayout />}>

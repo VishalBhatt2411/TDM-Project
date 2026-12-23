@@ -12,7 +12,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
         <Languages className="h-4 w-4" />
         <select
           aria-label="Language"
-          className="bg-transparent text-sm text-muted-foreground outline-none"
+          className="rounded-sm bg-transparent text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={i18n.resolvedLanguage ?? "en"}
           onChange={(e) => i18n.changeLanguage(e.target.value)}
         >

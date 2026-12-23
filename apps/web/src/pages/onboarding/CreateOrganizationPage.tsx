@@ -41,7 +41,7 @@ export function CreateOrganizationPage() {
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <Building2 className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Connect Your Dealership</CardTitle>
+          <CardTitle as="h1">Connect Your Dealership</CardTitle>
           <CardDescription>
             Set up your organization, then connect your own Salesforce org — no CLI or developer required.
           </CardDescription>

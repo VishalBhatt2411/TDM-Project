@@ -70,7 +70,7 @@ export function AdminLoginPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <ShieldCheck className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Admin Console</CardTitle>
+          <CardTitle as="h1">Admin Console</CardTitle>
           <CardDescription>Sign in with your Salesforce account to manage the dealership platform.</CardDescription>
         </CardHeader>
         <CardContent>

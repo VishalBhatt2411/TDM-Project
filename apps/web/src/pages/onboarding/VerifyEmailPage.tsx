@@ -48,7 +48,7 @@ export function VerifyEmailPage() {
           {working && <Loader2 className="mb-2 h-8 w-8 animate-spin text-primary" />}
           {verification.isSuccess && <CheckCircle2 className="mb-2 h-8 w-8 text-primary" />}
           {failed && <MailWarning className="mb-2 h-8 w-8 text-destructive" />}
-          <CardTitle>{working ? "Confirming your email…" : failed ? "Link not valid" : "Email confirmed"}</CardTitle>
+          <CardTitle as="h1">{working ? "Confirming your email…" : failed ? "Link not valid" : "Email confirmed"}</CardTitle>
           <CardDescription>
             {working && "One moment."}
             {verification.isSuccess && "Go back to your setup page — it unlocks automatically. If you closed it, restart setup from the sign-in page."}

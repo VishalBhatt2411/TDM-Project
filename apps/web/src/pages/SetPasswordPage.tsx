@@ -47,7 +47,7 @@ export function SetPasswordPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <KeyRound className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Set Your Password</CardTitle>
+          <CardTitle as="h1">Set Your Password</CardTitle>
           <CardDescription>Choose a password for your account.</CardDescription>
         </CardHeader>
         <CardContent>

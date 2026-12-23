@@ -30,7 +30,7 @@ export function ConnectedAppInstructionsPage() {
       <Card className="w-full max-w-2xl">
         <CardHeader className="items-center text-center">
           <Puzzle className="mb-2 h-8 w-8 text-primary" />
-          <CardTitle>Create a Connected App in Salesforce</CardTitle>
+          <CardTitle as="h1">Create a Connected App in Salesforce</CardTitle>
           <CardDescription>
             One-time setup in your own Salesforce org for <span className="font-medium text-foreground">{org.name}</span>. Takes about 5 minutes.
           </CardDescription>

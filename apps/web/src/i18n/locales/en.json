@@ -8,7 +8,8 @@
     "signIn": "Sign in",
     "signOut": "Sign out",
     "adminConsole": "Admin Console",
-    "bookATestDrive": "Book a Test Drive"
+    "bookATestDrive": "Book a Test Drive",
+    "skipToContent": "Skip to main content"
   },
   "location": {
     "change": "Change location (currently {{location}})",

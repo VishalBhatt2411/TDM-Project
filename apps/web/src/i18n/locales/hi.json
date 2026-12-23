@@ -8,7 +8,8 @@
     "signIn": "साइन इन करें",
     "signOut": "साइन आउट",
     "adminConsole": "एडमिन कंसोल",
-    "bookATestDrive": "टेस्ट ड्राइव बुक करें"
+    "bookATestDrive": "टेस्ट ड्राइव बुक करें",
+    "skipToContent": "मुख्य सामग्री पर जाएँ"
   },
   "location": {
     "change": "स्थान बदलें (अभी {{location}})",
