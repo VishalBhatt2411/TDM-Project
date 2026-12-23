@@ -67,7 +67,7 @@ export function SalesforceCredentialsPage() {
           >
             {emailPending && (
               <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
-                Confirm your email first — we sent you a link. This page unlocks as soon as you open it.{" "}
+                Confirm your email first — we sent you a link{status.data?.contactEmailMasked ? ` at ${status.data.contactEmailMasked}` : ""}. This page unlocks as soon as you open it.{" "}
                 <button
                   type="button"
                   className="font-medium underline disabled:opacity-60"
@@ -76,7 +76,7 @@ export function SalesforceCredentialsPage() {
                 >
                   {resend.isSuccess ? "Sent — check your inbox" : resend.isPending ? "Sending…" : "Resend the email"}
                 </button>
-                {resend.isError && <span className="block text-destructive">Couldn't resend right now. Try again in a minute.</span>}
+                {resend.isError && <span className="block text-destructive">{errorMessage(resend.error, "Couldn't resend right now. Try again in a minute.")}</span>}
               </div>
             )}
             <div className="space-y-1.5">
