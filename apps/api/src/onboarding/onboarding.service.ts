@@ -1,5 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { runInBackground } from "../common/background-tasks";
 import { errorCodeOf } from "../common/error-code";
 import { StaffAssignment, StaffAssignmentConflictError, StaffAssignmentRepository } from "@tdm/domain";
@@ -40,6 +49,8 @@ export interface OrganizationStatusDto {
   metadataDeployedAt: string | null;
   /** Until the sign-up contact confirms their email the wizard cannot connect Salesforce. */
   emailVerified: boolean;
+  /** Where the confirmation link was sent, partly hidden (j***@example.com). Only on the status read, and only while unverified. */
+  contactEmailMasked?: string | null;
   /**
    * Every callback URL the tenant's Connected App must list (onboarding handshake + staff login) —
    * always the server's actual configured values, never guessed on the frontend.
@@ -103,15 +114,22 @@ export class OnboardingService {
     return { verified: true };
   }
 
-  /** Issues a fresh link (invalidating the previous one) for a wizard session that still holds the setup token. */
+  /**
+   * Issues a fresh link (invalidating the previous one) for a wizard session that still holds the setup token.
+   * Unlike sign-up, a resend is the user asking for the email, so a send that did not go out is reported, not swallowed.
+   */
   async resendVerification(organizationId: string): Promise<void> {
     const org = await this.getOrganizationOrThrow(organizationId);
     if (org.emailVerified) return;
     const email = await this.organizations.findContactEmail(org.id);
-    if (!email) return;
+    if (!email) {
+      throw new ConflictException("No email address is on file for this sign-up. Start again from the beginning with your work email.");
+    }
     const verificationToken = randomBytes(32).toString("hex");
     await this.organizations.saveEmailVerificationToken(org.id, sha256Hex(verificationToken));
-    await this.sendVerificationEmail(org, email, verificationToken);
+    if (!(await this.sendVerificationEmail(org, email, verificationToken))) {
+      throw new ServiceUnavailableException("We couldn't send the email right now. Try again in a minute.");
+    }
   }
 
   async saveSalesforceCredentials(organizationId: string, dto: SaveSalesforceCredentialsDto): Promise<OrganizationStatusDto> {
@@ -250,7 +268,9 @@ export class OnboardingService {
 
   async getStatus(organizationId: string): Promise<OrganizationStatusDto> {
     const org = await this.getOrganizationOrThrow(organizationId);
-    return toStatusDto(org);
+    if (org.emailVerified) return toStatusDto(org);
+    const contactEmail = await this.organizations.findContactEmail(org.id);
+    return { ...toStatusDto(org), contactEmailMasked: contactEmail ? maskEmail(contactEmail) : null };
   }
 
   /**
@@ -341,7 +361,7 @@ export class OnboardingService {
   }
 
   /** Best effort: a mail outage must not lose the sign-up — the wizard offers a resend. */
-  private async sendVerificationEmail(org: OrganizationRecord, to: string, token: string): Promise<void> {
+  private async sendVerificationEmail(org: OrganizationRecord, to: string, token: string): Promise<boolean> {
     const link = `${env.adminWebOrigin}/onboarding/verify#org=${org.id}&token=${token}`;
     const delivered = await this.emailSender.send({
       to,
@@ -352,6 +372,7 @@ export class OnboardingService {
     if (!delivered) {
       this.logger.error(JSON.stringify({ event: "onboarding_verification_email_failed", organizationId: org.id }));
     }
+    return delivered;
   }
 
   private async getOrganizationOrThrow(organizationId: string): Promise<OrganizationRecord> {
@@ -361,6 +382,13 @@ export class OnboardingService {
     }
     return org;
   }
+}
+
+/** "jane.doe@example.com" -> "j***@example.com": enough for the owner to recognise the mailbox, not to harvest it. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "***";
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
 }
 
 function toStatusDto(org: OrganizationRecord): OrganizationStatusDto {

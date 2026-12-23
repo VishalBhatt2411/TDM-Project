@@ -18,6 +18,8 @@ export interface OrganizationStatusDto {
   metadataDeployedAt: string | null;
   /** False until the sign-up email's link is opened; the credentials step is blocked until then. */
   emailVerified: boolean;
+  /** Where the confirmation link was sent, partly hidden (j***@example.com); only present while unverified. */
+  contactEmailMasked?: string | null;
   /** Register all of these on the Connected App (one per line in Salesforce's Callback URL box). */
   salesforceCallbackUrls: string[];
 }
