@@ -42,7 +42,7 @@ export function VerifyOtpPage() {
     <div className="flex min-h-[80vh] items-center justify-center px-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Verify your account</CardTitle>
+          <CardTitle as="h1">Verify your account</CardTitle>
           <CardDescription>We emailed you a 6-digit code. It expires in 10 minutes.</CardDescription>
         </CardHeader>
         <CardContent>

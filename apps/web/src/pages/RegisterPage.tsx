@@ -50,7 +50,7 @@ export function RegisterPage() {
     <div className="flex min-h-[80vh] items-center justify-center px-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Create your account</CardTitle>
+          <CardTitle as="h1">Create your account</CardTitle>
           <CardDescription>
             Registration is required before booking a test drive — it's how we verify you and keep your booking
             history in one place.

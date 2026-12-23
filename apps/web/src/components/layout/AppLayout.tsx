@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Car, Clock, Heart, Menu, MapPin, Phone, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { LocationPicker } from "@/components/LocationPicker";
 import { LocationProvider } from "@/context/location-context";
 import { RouteErrorBoundary } from "@/components/RouteErrorBoundary";
+import { MAIN_CONTENT_ID, SkipLink } from "@/components/layout/SkipLink";
 
 /** The customer-facing shell; every page inside it shares the header's shopping location. */
 export function AppLayout() {
@@ -31,6 +32,7 @@ function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <SkipLink />
       {/* Utility bar */}
       <div className="hidden bg-foreground text-background sm:block">
         <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-1.5 text-xs">
@@ -79,25 +81,25 @@ function AppShell() {
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex">
-            <Link to="/vehicles" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+            <NavLink to="/vehicles" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
               {t("nav.exploreVehicles")}
-            </Link>
-            <Link to="/branches" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+            </NavLink>
+            <NavLink to="/branches" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
               {t("nav.findABranch")}
-            </Link>
+            </NavLink>
             {isAuthenticated && (
               <>
-                <Link to="/my-bookings" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+                <NavLink to="/my-bookings" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
                   {t("nav.myTestDrives")}
-                </Link>
+                </NavLink>
                 {features.wishlist && (
-                  <Link to="/wishlist" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+                  <NavLink to="/wishlist" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
                     {t("nav.wishlist")}
-                  </Link>
+                  </NavLink>
                 )}
-                <Link to="/profile" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+                <NavLink to="/profile" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
                   {t("nav.profile")}
-                </Link>
+                </NavLink>
               </>
             )}
           </nav>
@@ -110,9 +112,9 @@ function AppShell() {
                 {t("nav.signOut")}
               </Button>
             ) : (
-              <Link to="/login" className="hidden px-3 py-2 text-sm text-muted-foreground hover:text-foreground sm:inline">
+              <NavLink to="/login" className="hidden px-3 py-2 text-sm text-muted-foreground hover:text-foreground sm:inline">
                 {t("nav.signIn")}
-              </Link>
+              </NavLink>
             )}
             <Link to="/admin/login" className="hidden px-3 py-2 text-sm text-muted-foreground hover:text-foreground sm:inline">
               {t("nav.adminConsole")}
@@ -123,6 +125,8 @@ function AppShell() {
             <button
               type="button"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav"
               className="rounded-md p-2 text-foreground md:hidden"
               onClick={() => setMobileMenuOpen((o) => !o)}
             >
@@ -132,27 +136,27 @@ function AppShell() {
         </div>
 
         {mobileMenuOpen && (
-          <nav className="border-t px-4 py-3 md:hidden">
+          <nav id="mobile-nav" className="border-t px-4 py-3 md:hidden">
             <div className="flex flex-col gap-1">
-              <Link to="/vehicles" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+              <NavLink to="/vehicles" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                 {t("nav.exploreVehicles")}
-              </Link>
-              <Link to="/branches" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+              </NavLink>
+              <NavLink to="/branches" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                 <MapPin className="h-4 w-4" /> {t("nav.findABranch")}
-              </Link>
+              </NavLink>
               {isAuthenticated && (
                 <>
-                  <Link to="/my-bookings" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+                  <NavLink to="/my-bookings" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                     {t("nav.myTestDrives")}
-                  </Link>
+                  </NavLink>
                   {features.wishlist && (
-                    <Link to="/wishlist" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+                    <NavLink to="/wishlist" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                       <Heart className="h-4 w-4" /> {t("nav.wishlist")}
-                    </Link>
+                    </NavLink>
                   )}
-                  <Link to="/profile" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+                  <NavLink to="/profile" className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                     <User className="h-4 w-4" /> {t("nav.profile")}
-                  </Link>
+                  </NavLink>
                 </>
               )}
               <Link to="/vehicles" className="mt-1" onClick={() => setMobileMenuOpen(false)}>
@@ -163,9 +167,9 @@ function AppShell() {
                   {t("nav.signOut")}
                 </Button>
               ) : (
-                <Link to="/login" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
+                <NavLink to="/login" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                   {t("nav.signIn")}
-                </Link>
+                </NavLink>
               )}
               <Link to="/admin/login" className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => setMobileMenuOpen(false)}>
                 {t("nav.adminConsole")}
@@ -176,7 +180,7 @@ function AppShell() {
         )}
       </header>
 
-      <main className="flex-1">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 focus:outline-none">
         <RouteErrorBoundary key={location.pathname}>
           <Outlet />
         </RouteErrorBoundary>

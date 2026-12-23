@@ -44,7 +44,7 @@ export function LoginPage() {
     <div className="flex min-h-[80vh] items-center justify-center px-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Welcome back</CardTitle>
+          <CardTitle as="h1">Welcome back</CardTitle>
           <CardDescription>Log in to book and manage your test drives.</CardDescription>
         </CardHeader>
         <CardContent>

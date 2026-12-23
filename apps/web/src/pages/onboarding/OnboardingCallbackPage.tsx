@@ -55,7 +55,7 @@ export function OnboardingCallbackPage() {
         <Card className="w-full max-w-md">
           <CardHeader className="items-center text-center">
             <CheckCircle2 className="mb-2 h-8 w-8 text-green-600" />
-            <CardTitle>You're all set</CardTitle>
+            <CardTitle as="h1">You're all set</CardTitle>
             <CardDescription>
               {org.name} is connected, and {completeMutation.data.email} has been provisioned as its first Admin.
             </CardDescription>
@@ -79,7 +79,7 @@ export function OnboardingCallbackPage() {
         <Card className="w-full max-w-md">
           <CardHeader className="items-center text-center">
             <XCircle className="mb-2 h-8 w-8 text-destructive" />
-            <CardTitle>Couldn't connect to Salesforce</CardTitle>
+            <CardTitle as="h1">Couldn't connect to Salesforce</CardTitle>
             <CardDescription>{org.connectionError ?? "Something went wrong during the connection."}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -106,7 +106,7 @@ export function OnboardingCallbackPage() {
           {!ready && !needsRetry && <Loader2 className="mb-2 h-8 w-8 animate-spin text-primary" />}
           {needsRetry && <XCircle className="mb-2 h-8 w-8 text-destructive" />}
           {ready && <CheckCircle2 className="mb-2 h-8 w-8 text-green-600" />}
-          <CardTitle>
+          <CardTitle as="h1">
             {org.connectionStatus === "pending" && "Finishing Salesforce authorization…"}
             {isDeploying && "Setting up your TDM workspace…"}
             {needsRetry && "Setup didn't finish"}
