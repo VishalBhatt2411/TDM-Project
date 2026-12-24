@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { PrismaClient } from "@prisma/client";
 import { ExpiredRowsRepository } from "../integrations/postgres/src/repositories/expired-rows.repository";
 
-const ROUTINE_MODELS = ["otpCode", "refreshToken", "magicLoginToken", "customerPasswordToken", "staffRefreshToken", "staffOAuthState", "reminderLog", "followUpLog"];
+const ROUTINE_MODELS = ["otpCode", "refreshToken", "magicLoginToken", "customerPasswordToken", "staffRefreshToken", "staffOAuthState", "onboardingResumeLink", "reminderLog", "followUpLog"];
 
 function fakePrisma(options: { organizationFails?: boolean } = {}) {
   const calls: { model: string; where: Record<string, unknown> }[] = [];
@@ -27,6 +27,16 @@ test("the organization purge runs after the routine purges and reports every cou
   assert.equal(calls.length, ROUTINE_MODELS.length + 1);
   assert.equal(result.unverifiedOrganizations, 2);
   assert.equal(result.otpCodes, 2);
+  assert.equal(result.onboardingResumeLinks, 2);
+});
+
+test("an onboarding resume link is purged once it expired or was spent more than a week ago, like the other single-use links", async () => {
+  const { prisma, calls } = fakePrisma();
+  await new ExpiredRowsRepository(prisma).purge(new Date("2026-10-15T00:00:00Z"));
+
+  const unusable = { OR: [{ expiresAt: { lt: new Date("2026-10-08T00:00:00Z") } }, { consumedAt: { lt: new Date("2026-10-08T00:00:00Z") } }] };
+  assert.deepEqual(calls.find((call) => call.model === "onboardingResumeLink")?.where, unusable);
+  assert.deepEqual(calls.find((call) => call.model === "magicLoginToken")?.where, unusable);
 });
 
 test("only a sign-up that never verified and never connected is purged", async () => {

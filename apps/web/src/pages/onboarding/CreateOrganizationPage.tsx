@@ -1,14 +1,15 @@
 import * as React from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Building2, Cloud } from "lucide-react";
-import { createOrganization } from "@/api/onboarding";
+import { startOrResumeSetup } from "@/api/onboarding";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { errorMessage } from "@/lib/api-error";
+import { errorMessage, errorStatus } from "@/lib/api-error";
+import { onboardingStepRoute } from "@/lib/onboarding-routes";
 
 /** Normalises to the identifier alphabet. `final` also trims edge hyphens; while typing they're kept so "acme-" can become "acme-motors". */
 function slugify(value: string, final = false): string {
@@ -32,9 +33,17 @@ export function CreateOrganizationPage() {
   const [slugEdited, setSlugEdited] = React.useState(false);
 
   const mutation = useMutation({
-    mutationFn: createOrganization,
-    onSuccess: (org) => navigate(`/onboarding/${org.id}/connected-app`),
+    mutationFn: startOrResumeSetup,
+    onSuccess: (result) => {
+      if (result.outcome === "created") navigate(onboardingStepRoute(result.organization.id, "connected_app"));
+      // A setup this browser already holds the key to carries on from the step it reached.
+      if (result.outcome === "continued_here") navigate(onboardingStepRoute(result.organization.id, result.organization.setupStep));
+    },
   });
+  // A registered identifier is answered one of two ways: its unfinished setup was found and a link emailed (a notice), or it
+  // really is taken or the email differs (the conflict stays the error, with a hint).
+  const resumeLinkSent = mutation.data?.outcome === "resume_link_sent";
+  const identifierTaken = errorStatus(mutation.error) === 409;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
@@ -52,10 +61,19 @@ export function CreateOrganizationPage() {
         </CardHeader>
         <CardContent>
           {callbackError && (
-            <p className="mb-4 text-sm text-destructive">
+            <p role="alert" className="mb-4 text-sm text-destructive">
               {(Object.hasOwn(CALLBACK_ERROR_MESSAGES, callbackError) ? CALLBACK_ERROR_MESSAGES[callbackError] : undefined) ?? "Couldn't connect your Salesforce org. Please try again."}
             </p>
           )}
+          <div role="status">
+            {resumeLinkSent && (
+              <p className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                We found your unfinished setup for <span className="font-medium">{mutation.variables?.slug}</span>. We emailed a link to{" "}
+                <span className="break-all font-medium">{mutation.variables?.adminEmail}</span> —
+                it works once and expires soon, so open it on the device where you want to continue. Didn't get it? Check your spam folder, then press Continue again in a couple of minutes.
+              </p>
+            )}
+          </div>
           <form
             className="space-y-4"
             onSubmit={(e) => {
@@ -106,12 +124,24 @@ export function CreateOrganizationPage() {
               <p className="text-xs text-muted-foreground">We'll send a link to confirm it before you connect Salesforce.</p>
             </div>
             {mutation.isError && (
-              <p className="text-sm text-destructive">
-                {errorMessage(mutation.error, "Couldn't create your organization. Please try again.")}
-              </p>
+              <div role="alert" className="space-y-1">
+                <p className="text-sm text-destructive">
+                  {errorMessage(mutation.error, "Couldn't create your organization. Please try again.")}
+                </p>
+                {identifierTaken && (
+                  <p className="text-xs text-muted-foreground">
+                    Started this setup before? Use the exact identifier and email you registered with and we will email you a link to
+                    continue. Finished setup?{" "}
+                    <Link to={`/admin/login?org=${encodeURIComponent(mutation.variables?.slug ?? "")}`} className="font-medium text-primary underline">
+                      Sign in to the Admin Console
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
             )}
             <Button type="submit" className="w-full" disabled={mutation.isPending}>
-              {mutation.isPending ? "Creating…" : "Continue"}
+              {mutation.isPending ? "Continuing…" : "Continue"}
             </Button>
           </form>
         </CardContent>

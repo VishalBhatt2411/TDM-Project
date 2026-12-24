@@ -1,8 +1,8 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Response } from "express";
 import { OnboardingService } from "./onboarding.service";
-import { CreateOrganizationDto, SaveSalesforceCredentialsDto, VerifyEmailDto } from "./dto";
+import { CreateOrganizationDto, RequestResumeLinkDto, ResumeSetupDto, SaveSalesforceCredentialsDto, VerifyEmailDto } from "./dto";
 import { env } from "../common/env";
 import { isValidOrganizationSlug } from "../tenancy/organization-slug";
 import { OnboardingTokenGuard } from "./onboarding-token.guard";
@@ -45,6 +45,25 @@ export class OnboardingController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.onboarding.verifyEmail(dto);
+  }
+
+  /**
+   * Public: asks for a single-use link that resumes an unfinished setup, emailed to the address that sign-up stored.
+   * Answers 202 with no body, or one 404 whatever the reason — it never returns a token or an organization detail.
+   */
+  @Post("resume-link")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(202)
+  requestResumeLink(@Body() dto: RequestResumeLinkDto) {
+    return this.onboarding.requestResumeLink(dto);
+  }
+
+  /** Public: the emailed link carries the organization id and a single-use token. The response holds a setup token, so it is never cached. */
+  @Post("resume")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header("Cache-Control", "no-store")
+  resumeSetup(@Body() dto: ResumeSetupDto) {
+    return this.onboarding.resumeSetup(dto);
   }
 
   @Post(":organizationId/resend-verification")

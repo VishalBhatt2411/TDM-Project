@@ -1,3 +1,4 @@
+import { PickType } from "@nestjs/swagger";
 import { IsEmail, IsNotIn, IsOptional, IsUUID, IsString, Matches, MaxLength, MinLength } from "class-validator";
 
 /**
@@ -34,6 +35,12 @@ export class VerifyEmailDto {
   @Matches(/^[a-f0-9]{64}$/, { message: "token is malformed" })
   token!: string;
 }
+
+/** The identifier and email a sign-up used, re-entered to ask for a link that resumes its unfinished setup — validated exactly as at sign-up. */
+export class RequestResumeLinkDto extends PickType(CreateOrganizationDto, ["slug", "adminEmail"] as const) {}
+
+/** The organization id and single-use token carried by an emailed resume link — the same shape as a verification link. */
+export class ResumeSetupDto extends VerifyEmailDto {}
 
 export class SaveSalesforceCredentialsDto {
   @IsString()

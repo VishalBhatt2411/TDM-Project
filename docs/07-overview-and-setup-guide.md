@@ -68,7 +68,7 @@ infrastructure/docker-compose.yml   Local Postgres container
 
    There are no platform-wide Salesforce credentials: every tenant (company) connects its own org with its own Connected App.
 
-4. **Connect a Salesforce org** through the onboarding wizard — open the Admin Console login page and choose "New company? Connect your Salesforce org". The wizard stores the Connected App credentials (encrypted), completes the OAuth handshake, deploys the TDM metadata package, and provisions the connecting user as the company's first Admin.
+4. **Connect a Salesforce org** through the onboarding wizard — open the Admin Console login page and choose "New company? Connect your Salesforce org". The wizard stores the Connected App credentials (encrypted), completes the OAuth handshake, deploys the TDM metadata package, and provisions the connecting user as the company's first Admin. An interrupted setup is continued by entering the same identifier and work email on the setup page again.
 
    **Tenant addresses:** each company has one customer site, `<slug>.<TENANT_BASE_DOMAIN>`, shared by all its dealerships — customers pick their city and branch there. Labels such as `www`, `api`, `admin` are reserved (`organization-slug.ts`).
 

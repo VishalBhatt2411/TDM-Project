@@ -79,6 +79,7 @@ Environment variables (Production):
 | `WEB_ORIGIN` | `https://<tenant host>` |
 | `SF_OAUTH_REDIRECT_URI` | `https://<tenant host>/api/v1/admin/auth/salesforce/callback` |
 | `SF_ONBOARDING_REDIRECT_URI` | `https://<tenant host>/api/v1/onboarding/salesforce/callback` |
+| `ONBOARDING_MAIL_ORGANIZATION_ID` | optional but recommended: the organization id (UUID) of the tenant whose Salesforce org sends every onboarding email (sign-up confirmation, resend, "continue your setup" links). Set it explicitly in production, ideally to a platform-owned tenant that sends no customer mail: all onboarding email now leaves through that one org and uses its daily Salesforce email allowance. Unset, it is the tenant of the `WEB_ORIGIN` / `ADMIN_WEB_ORIGIN` host |
 | `ANTHROPIC_API_KEY` | optional (AI licence check) |
 | `ANTHROPIC_MODEL` | optional (defaults to `claude-sonnet-5-5`) |
 | `PLATFORM_OPERATOR_PASSWORD_HASH` | optional; enables the operator console (below) |
@@ -95,6 +96,15 @@ In the GitHub repo set variable `APP_URL` (`https://<tenant host>`) and secret
 Actions → Scheduled jobs → Run workflow.
 
 Onboarding setup links expire 7 days after they are issued; **Reconnect** in the operator console issues a fresh one.
+
+### Resuming an unfinished setup
+
+A person who left the onboarding wizard part-way enters the same identifier and work email on the setup page and is
+emailed a single-use link. The link works for 60 minutes, at most one is sent per 2 minutes, and at most 3 can be live
+at once. Opening it and pressing **Continue** makes that browser the holder of the setup: every earlier setup key and
+every in-flight Salesforce handshake stops working. The steps are derived from the stored state, so the step shown is
+the first unfinished one. The `OnboardingResumeLink` table comes with the usual migration (see section 1): deploying
+applies it during the build.
 
 ## 4. Salesforce
 
@@ -134,3 +144,16 @@ Without `PLATFORM_OPERATOR_PASSWORD_HASH` the console and its API return 404.
 - `GET https://<tenant host>/api/v1/config/dealership` → the tenant's dealership (or 503
   `TENANT_NOT_CONNECTED` until its Salesforce org is reconnected). 404 `unknown_tenant` means the
   host didn't resolve: check the company slug, `TENANT_BASE_DOMAIN`, the project's domains and `TRUST_PROXY_HOPS`.
+
+### Troubleshooting onboarding email
+
+Log events (JSON lines carrying event names and organization ids only, never addresses or links):
+
+- `onboarding_mail_sender_unresolved` (with `reason` `no_tenant` or `lookup_failed`): the platform could not pick the
+  tenant that sends onboarding email, so **all onboarding email stops**. Set `ONBOARDING_MAIL_ORGANIZATION_ID`, or fix
+  `WEB_ORIGIN` / `ADMIN_WEB_ORIGIN` so that host resolves to a tenant (for `lookup_failed`, check the database).
+- `onboarding_verification_email_failed`: a sign-up confirmation or its resend was not sent.
+- `onboarding_resume_email_failed`: a "continue your setup" email was not sent; its link was discarded.
+- `onboarding_resume_email_unconfirmed`: the provider had not answered within 10 seconds, so the email may still
+  arrive. The link is kept (it still counts toward the 2-minute interval and the cap of 3) and the person is asked to
+  check their inbox or try again in a few minutes.

@@ -72,6 +72,18 @@ const onboardingTokenExpiry = (): Date => new Date(Date.now() + ONBOARDING_TOKEN
 /** How long an emailed verification link works. */
 export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** How long an emailed resume link works. */
+export const RESUME_LINK_TTL_MS = 60 * 60 * 1000;
+
+/** Shortest gap between two resume links for one organization — a stranger who knows an identifier and email can't flood that mailbox. */
+export const RESUME_LINK_MIN_INTERVAL_MS = 2 * 60 * 1000;
+
+/** Most resume links that may be live (unspent and unexpired) at once for one organization. */
+export const RESUME_LINK_MAX_OUTSTANDING = 3;
+
+/** Outcome of asking for a resume link; "unavailable" covers an unknown organization and one that is already complete. */
+export type ResumeLinkIssue = "issued" | "too_soon" | "too_many" | "unavailable";
+
 export class OrganizationRepository {
   constructor(
     private readonly prisma: PrismaClient,
@@ -86,6 +98,18 @@ export class OrganizationRepository {
   async findBySlug(slug: string): Promise<OrganizationRecord | null> {
     const record = await this.prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } });
     return record ? toRecord(record) : null;
+  }
+
+  /**
+   * The organization registered under `slug` while its setup is INCOMPLETE (metadataDeployedAt is null — the same test
+   * as the "needs setup" status). Null for an unknown identifier and for a finished organization alike.
+   * `contactEmail` is for the caller to compare and to mail — never to put in a response.
+   */
+  async findIncompleteBySlug(slug: string): Promise<{ id: string; slug: string; contactEmail: string | null } | null> {
+    return this.prisma.organization.findFirst({
+      where: { slug: slug.toLowerCase(), metadataDeployedAt: null },
+      select: { id: true, slug: true, contactEmail: true },
+    });
   }
 
   /** Tenants that background jobs (reminders, follow-ups) must iterate over. */
@@ -200,6 +224,89 @@ export class OrganizationRepository {
       select: { id: true },
     });
     return record !== null;
+  }
+
+  /**
+   * Records a single-use resume link (`tokenHash` is the hash of the token about to be emailed), unless the organization
+   * is unknown or complete ("unavailable"), a link was issued less than RESUME_LINK_MIN_INTERVAL_MS ago ("too_soon"),
+   * or RESUME_LINK_MAX_OUTSTANDING links are already live ("too_many"). A new link never invalidates an older one, so a
+   * third party who knows the identifier and email can't cancel the owner's link by asking for more.
+   *
+   * Atomicity: the organization row is locked first and the checks run after it (see lockIncompleteOrganization). Under
+   * READ COMMITTED each statement sees what had committed when it started, so two concurrent requests could otherwise
+   * both pass the interval and the cap; with the lock the second waits, then reads the first one's committed row.
+   * Every time here is `now` (the application clock), never the database's.
+   */
+  async issueResumeLink(input: { organizationId: string; tokenHash: string; now?: Date }): Promise<ResumeLinkIssue> {
+    const { organizationId, tokenHash, now = new Date() } = input;
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await lockIncompleteOrganization(tx, organizationId))) return "unavailable";
+
+      const latest = await tx.onboardingResumeLink.findFirst({
+        where: { organizationId },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      if (latest && now.getTime() - latest.createdAt.getTime() < RESUME_LINK_MIN_INTERVAL_MS) return "too_soon";
+
+      const outstanding = await tx.onboardingResumeLink.count({
+        where: { organizationId, consumedAt: null, expiresAt: { gt: now } },
+      });
+      if (outstanding >= RESUME_LINK_MAX_OUTSTANDING) return "too_many";
+
+      await tx.onboardingResumeLink.create({
+        data: { organizationId, tokenHash, createdAt: now, expiresAt: new Date(now.getTime() + RESUME_LINK_TTL_MS) },
+      });
+      return "issued";
+    });
+  }
+
+  /** Removes a link whose email could not be sent, so that failed attempt doesn't count against the interval or the cap. */
+  async discardResumeLink(tokenHash: string): Promise<void> {
+    await this.prisma.onboardingResumeLink.deleteMany({ where: { tokenHash, consumedAt: null } });
+  }
+
+  /**
+   * Spends the emailed link `tokenHash` for `organizationId` and replaces the organization's setup token with
+   * `setupTokenHash`, so every earlier setup token — a squatter's included — stops working and only the browser that
+   * followed the link continues. Opening a link that only the mailbox could read proves control of it, so an unverified
+   * email becomes verified (an existing verification time is never overwritten), and every other outstanding link is
+   * spent too: one redeem revokes the rest. The organization's in-flight onboarding OAuth states are deleted as well, so a
+   * displaced holder cannot finish a Salesforce handshake it started before the rotation; staff-login states are left
+   * alone. Returns false, changing nothing, for an unknown, spent, expired or foreign
+   * link, and for an organization that is unknown or already complete.
+   *
+   * Atomicity: it takes the same organization row lock as issueResumeLink before anything else, so a redeem and an issue
+   * (or two redeems) for one organization run one after the other, in one lock order, and can't deadlock. The single
+   * conditional UPDATE of the link (`consumedAt: null`) is what makes it single-use. Any error rolls the whole
+   * transaction back, leaving the link unspent and the OAuth states in place.
+   */
+  async redeemResumeLink(input: { organizationId: string; tokenHash: string; setupTokenHash: string; now?: Date }): Promise<boolean> {
+    const { organizationId, tokenHash, setupTokenHash, now = new Date() } = input;
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await lockIncompleteOrganization(tx, organizationId))) return false;
+
+      const spent = await tx.onboardingResumeLink.updateMany({
+        where: { organizationId, tokenHash, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      if (spent.count !== 1) return false;
+
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: { onboardingTokenHash: setupTokenHash, onboardingTokenExpiresAt: new Date(now.getTime() + ONBOARDING_TOKEN_TTL_MS) },
+      });
+      await tx.organization.updateMany({
+        where: { id: organizationId, emailVerifiedAt: null },
+        data: { emailVerifiedAt: now, emailVerificationTokenHash: null, emailVerificationExpiresAt: null },
+      });
+      await tx.onboardingResumeLink.updateMany({
+        where: { organizationId, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      await tx.staffOAuthState.deleteMany({ where: { organizationId, purpose: "onboarding" } });
+      return true;
+    });
   }
 
   /**
@@ -378,6 +485,16 @@ async function revokeStaffSessions(tx: Prisma.TransactionClient, organizationId:
     where: { staffUserId: { in: staff.map((s) => s.id) }, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+}
+
+/**
+ * First statement of every resume-link issue and redeem: row-locks the organization, and finds it only while its setup
+ * is incomplete (Postgres re-checks the predicate after waiting for a lock, so an organization that completes in the
+ * meantime reads as gone). Taking it first, in every method, serialises them per organization with one lock order.
+ */
+async function lockIncompleteOrganization(tx: Prisma.TransactionClient, organizationId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} AND "metadataDeployedAt" IS NULL FOR UPDATE`;
+  return rows.length === 1;
 }
 
 function isUniqueViolation(err: unknown): boolean {

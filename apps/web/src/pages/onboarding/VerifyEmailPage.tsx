@@ -5,9 +5,7 @@ import { CheckCircle2, Loader2, MailWarning } from "lucide-react";
 import { hasOnboardingSession, verifyOrganizationEmail } from "@/api/onboarding";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+import { isWellFormedEmailedLink, readEmailedLink } from "@/lib/onboarding-routes";
 
 /**
  * Landing page of the emailed confirmation link (`#org=<id>&token=<token>`). The token rides in
@@ -15,11 +13,8 @@ const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
  * Once confirmed, a browser that started the setup continues straight to the credentials step it was blocked on.
  */
 export function VerifyEmailPage() {
-  const [credentials] = React.useState(() => {
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    return { organizationId: params.get("org") ?? "", token: params.get("token") ?? "" };
-  });
-  const wellFormed = UUID_PATTERN.test(credentials.organizationId) && TOKEN_PATTERN.test(credentials.token);
+  const [credentials] = React.useState(() => readEmailedLink(window.location.hash));
+  const wellFormed = isWellFormedEmailedLink(credentials);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   // Only the browser that created the company holds its setup token; a link opened elsewhere (a phone's mail app) can't continue.
@@ -64,14 +59,20 @@ export function VerifyEmailPage() {
           <CardTitle as="h1">{working ? "Confirming your email…" : failed ? "Link not valid" : "Email confirmed"}</CardTitle>
           <CardDescription>
             {working && "One moment."}
-            {verification.isSuccess && (canContinueHere ? "Taking you back to your setup…" : "Return to the browser where you started setup — it unlocks automatically.")}
-            {failed && "This confirmation link is invalid or has expired. Open your setup page and choose “Resend the email”."}
+            {verification.isSuccess &&
+              (canContinueHere
+                ? "Taking you back to your setup…"
+                : "Return to the browser where you started setup — it unlocks automatically. No longer have it? Enter your identifier and email on the setup page and we will email you a link to continue here.")}
+            {failed &&
+              (canContinueHere
+                ? "This confirmation link is invalid or has expired. Open your setup page and choose “Resend the email”."
+                : "This confirmation link is invalid or has expired. Enter your identifier and email on the setup page and we will email you a link to continue here.")}
           </CardDescription>
         </CardHeader>
-        {failed && (
+        {(failed || (verification.isSuccess && !canContinueHere)) && (
           <CardContent>
             <Link to={canContinueHere ? credentialsPath : "/onboarding"} className={buttonVariants({ variant: "outline" })}>
-              Back to setup
+              {canContinueHere ? "Back to setup" : "Continue or start a setup"}
             </Link>
           </CardContent>
         )}

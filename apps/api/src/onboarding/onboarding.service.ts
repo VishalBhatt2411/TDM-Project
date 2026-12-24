@@ -3,6 +3,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -16,6 +18,7 @@ import {
   OrganizationRecord,
   OrganizationRepository,
   OrganizationSlugTakenError,
+  RESUME_LINK_TTL_MS,
   sha256Hex,
   StaffOAuthStateRepository,
   StaffUserRepository,
@@ -32,13 +35,29 @@ import { SalesforceIdentityProviderFactory } from "../infrastructure/identity-pr
 import { TenantMetadataDeployer } from "../infrastructure/metadata-deployer";
 import { TenantContext } from "../tenancy/tenant-context";
 import { OAUTH_STATE_TTL_MS } from "../auth/auth.constants";
-import { EMAIL_SENDER, EmailSender } from "../notifications/email-sender";
+import { EmailMessage, EmailSender } from "../notifications/email-sender";
 import { escapeHtml } from "../notifications/email-templates";
-import { CreateOrganizationDto, SaveSalesforceCredentialsDto, VerifyEmailDto } from "./dto";
+import { emailsMatch } from "./contact-email";
+import { CreateOrganizationDto, RequestResumeLinkDto, ResumeSetupDto, SaveSalesforceCredentialsDto, VerifyEmailDto } from "./dto";
+import { ONBOARDING_EMAIL_SENDER } from "./onboarding-mailer";
+import { resolveSetupStep, SetupStep } from "./setup-step";
 import { env } from "../common/env";
 
 /** Scopes needed beyond staff-login's "id api" — refresh_token/offline_access lets the wizard persist a reusable connection instead of a one-time login. */
 const ONBOARDING_OAUTH_SCOPE = "id api refresh_token";
+
+/** One answer for every reason a resume request finds nothing: it must not tell a stranger which of them it was. */
+const NO_UNFINISHED_SETUP = "No unfinished setup was found for that identifier and email.";
+const RESUME_LINK_RECENT = "A link was emailed recently. Check your inbox and spam folder, or try again in a few minutes.";
+const RESUME_LINK_INVALID = "This link is invalid or has expired. Enter your identifier and email on the setup page to get a new one.";
+const EMAIL_NOT_SENT = "We couldn't send the email right now. Try again in a minute.";
+const EMAIL_UNCONFIRMED = "We couldn't confirm the email was sent. Check your inbox, or try again in a few minutes.";
+
+/** The Salesforce callout behind the email sender has no deadline of its own, and a person is waiting on the response. */
+const EMAIL_DEADLINE_MS = 10_000;
+
+/** `unconfirmed`: the send was still running at the deadline, so the message may yet arrive. */
+type DeliveryOutcome = "sent" | "failed" | "unconfirmed";
 
 export interface OrganizationStatusDto {
   id: string;
@@ -56,9 +75,17 @@ export interface OrganizationStatusDto {
    * always the server's actual configured values, never guessed on the frontend.
    */
   salesforceCallbackUrls: string[];
+  /** The wizard screen this setup should continue on (see resolveSetupStep), so a returning person lands where they left off. */
+  setupStep: SetupStep;
+  /** Both halves of the Connected App credentials are stored. The Consumer Secret itself is never returned. */
+  credentialsSaved: boolean;
+  /** The Connected App's Consumer Key — its OAuth client id, not a secret — so the wizard can show and pre-fill it. */
+  consumerKey: string | null;
+  /** The Salesforce login URL the credentials are used against (always a Salesforce domain, see SaveSalesforceCredentialsDto). */
+  loginUrl: string;
 }
 
-/** Returned once, at creation: the wizard presents it on every later step (see OnboardingTokenGuard). */
+/** Returned once, at creation or when a setup is resumed: the wizard presents it on every later step (see OnboardingTokenGuard). */
 export interface CreatedOrganizationDto extends OrganizationStatusDto {
   onboardingToken: string;
 }
@@ -74,7 +101,8 @@ export class OnboardingService {
     @Inject(STAFF_ASSIGNMENT_REPOSITORY) private readonly assignments: StaffAssignmentRepository,
     @Inject(SALESFORCE_IDENTITY_PROVIDER_FACTORY) private readonly identityProviders: SalesforceIdentityProviderFactory,
     @Inject(TENANT_METADATA_DEPLOYER) private readonly deployMetadata: TenantMetadataDeployer,
-    @Inject(EMAIL_SENDER) private readonly emailSender: EmailSender,
+    // Not EMAIL_SENDER: onboarding mail is sent through a platform-pinned tenant, never the request's (see OnboardingMailer).
+    @Inject(ONBOARDING_EMAIL_SENDER) private readonly emailSender: EmailSender,
   ) {}
 
   async createOrganization(dto: CreateOrganizationDto): Promise<CreatedOrganizationDto> {
@@ -127,9 +155,63 @@ export class OnboardingService {
     }
     const verificationToken = randomBytes(32).toString("hex");
     await this.organizations.saveEmailVerificationToken(org.id, sha256Hex(verificationToken));
-    if (!(await this.sendVerificationEmail(org, email, verificationToken))) {
-      throw new ServiceUnavailableException("We couldn't send the email right now. Try again in a minute.");
+    if ((await this.sendVerificationEmail(org, email, verificationToken)) !== "sent") {
+      throw new ServiceUnavailableException(EMAIL_NOT_SENT);
     }
+  }
+
+  /**
+   * Emails a single-use link that resumes an INCOMPLETE setup, to the address the sign-up stored — never the one typed
+   * here. The identifier and email are not secrets (one is a public subdomain label, the other is guessable), so knowing
+   * them gets nothing but a message in the owner's mailbox: no token and no detail comes back. Every refusal that would
+   * reveal whether a setup exists answers the same 404.
+   */
+  async requestResumeLink(dto: RequestResumeLinkDto): Promise<void> {
+    const org = await this.organizations.findIncompleteBySlug(dto.slug);
+    const storedEmail = org?.contactEmail;
+    if (!org || !storedEmail || !emailsMatch(storedEmail, dto.adminEmail)) {
+      throw new NotFoundException(NO_UNFINISHED_SETUP);
+    }
+
+    const token = randomBytes(32).toString("hex");
+    const tokenHash = sha256Hex(token);
+    const issued = await this.organizations.issueResumeLink({ organizationId: org.id, tokenHash });
+    if (issued === "unavailable") throw new NotFoundException(NO_UNFINISHED_SETUP);
+    if (issued !== "issued") {
+      this.logger.warn(JSON.stringify({ event: "onboarding_resume_link_blocked", organizationId: org.id, reason: issued }));
+      throw new HttpException(RESUME_LINK_RECENT, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const delivery = await this.sendResumeEmail(org, storedEmail, token);
+    if (delivery === "failed") {
+      // Nobody can have received this link: drop it so the failed attempt doesn't use up the interval or the cap.
+      await this.organizations.discardResumeLink(tokenHash);
+      throw new ServiceUnavailableException(EMAIL_NOT_SENT);
+    }
+    if (delivery === "unconfirmed") {
+      // The send is still running and may yet arrive. Keep the link so it works if it does, and so the interval and
+      // the cap still count it.
+      this.logger.warn(JSON.stringify({ event: "onboarding_resume_email_unconfirmed", organizationId: org.id }));
+      throw new ServiceUnavailableException(EMAIL_UNCONFIRMED);
+    }
+    this.logger.log(JSON.stringify({ event: "onboarding_resume_link_issued", organizationId: org.id }));
+  }
+
+  /**
+   * Redeems the emailed link and hands the browser that presents it a fresh setup token. That token replaces every
+   * earlier one (see redeemResumeLink), so a squatter's — or the owner's other browser's — session ends. One answer for
+   * every reason a link can fail, so a wrong guess learns nothing.
+   */
+  async resumeSetup(dto: ResumeSetupDto): Promise<CreatedOrganizationDto> {
+    const onboardingToken = randomBytes(32).toString("hex");
+    const redeemed = await this.organizations.redeemResumeLink({
+      organizationId: dto.organizationId,
+      tokenHash: sha256Hex(dto.token),
+      setupTokenHash: sha256Hex(onboardingToken),
+    });
+    if (!redeemed) throw new BadRequestException(RESUME_LINK_INVALID);
+    this.logger.log(JSON.stringify({ event: "onboarding_resumed", organizationId: dto.organizationId }));
+    return { ...toStatusDto(await this.getOrganizationOrThrow(dto.organizationId)), onboardingToken };
   }
 
   async saveSalesforceCredentials(organizationId: string, dto: SaveSalesforceCredentialsDto): Promise<OrganizationStatusDto> {
@@ -361,18 +443,55 @@ export class OnboardingService {
   }
 
   /** Best effort: a mail outage must not lose the sign-up — the wizard offers a resend. */
-  private async sendVerificationEmail(org: OrganizationRecord, to: string, token: string): Promise<boolean> {
-    const link = `${env.adminWebOrigin}/onboarding/verify#org=${org.id}&token=${token}`;
-    const delivered = await this.emailSender.send({
+  private sendVerificationEmail(org: OrganizationRecord, to: string, token: string): Promise<DeliveryOutcome> {
+    const link = wizardLink("verify", org.id, token);
+    return this.deliver(org.id, "onboarding_verification_email_failed", {
       to,
       subject: "Confirm your email to finish setting up your dealership",
       html: `<p>Thanks for signing up <strong>${escapeHtml(org.name)}</strong>.</p><p><a href="${link}">Confirm your email address</a> to continue connecting Salesforce. The link works for 24 hours.</p><p>If you did not sign up, ignore this email and nothing will be created.</p>`,
       plainText: `Confirm your email to continue setting up ${org.name}: ${link}\nThe link works for 24 hours. If you did not sign up, ignore this email.`,
     });
-    if (!delivered) {
-      this.logger.error(JSON.stringify({ event: "onboarding_verification_email_failed", organizationId: org.id }));
+  }
+
+  /**
+   * The emailed way back into an unfinished setup. It names the company by its identifier, not its name: the name is free
+   * text typed by whoever signed up, and this mail goes to a mailbox that person may not own.
+   */
+  private sendResumeEmail(org: { id: string; slug: string }, to: string, token: string): Promise<DeliveryOutcome> {
+    const link = wizardLink("continue", org.id, token);
+    const minutes = Math.round(RESUME_LINK_TTL_MS / 60_000);
+    return this.deliver(org.id, "onboarding_resume_email_failed", {
+      to,
+      subject: "Continue setting up your dealership",
+      html: `<p>We received a request to continue setting up <strong>${escapeHtml(org.slug)}</strong>.</p><p><a href="${link}">Continue your setup</a></p><p>Open the link on the device where you want to continue. It works once, for ${minutes} minutes. Continuing in a new browser stops the setup in any other browser.</p><p>If you did not ask for this email, you can ignore it and nothing will change.</p>`,
+      plainText: `Continue setting up ${org.slug}: ${link}\nOpen the link on the device where you want to continue. It works once, for ${minutes} minutes. Continuing in a new browser stops the setup in any other browser.\nIf you did not ask for this email, you can ignore it and nothing will change.`,
+    });
+  }
+
+  /**
+   * Sends an onboarding email within a deadline and records — by event and organization id only — one that failed.
+   * Running past the deadline does not stop the send, so that outcome is reported apart from a failure: the caller
+   * cannot tell the message will not arrive.
+   */
+  private async deliver(organizationId: string, failureEvent: string, message: EmailMessage): Promise<DeliveryOutcome> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<"unconfirmed">((resolve) => {
+      timer = setTimeout(() => resolve("unconfirmed"), EMAIL_DEADLINE_MS);
+    });
+    const send = (async () => this.emailSender.send(message))().then(
+      (delivered): DeliveryOutcome => (delivered ? "sent" : "failed"),
+      (): DeliveryOutcome => "failed",
+    );
+    let outcome: DeliveryOutcome;
+    try {
+      outcome = await Promise.race([send, deadline]);
+    } finally {
+      clearTimeout(timer);
     }
-    return delivered;
+    if (outcome === "failed") {
+      this.logger.error(JSON.stringify({ event: failureEvent, organizationId }));
+    }
+    return outcome;
   }
 
   private async getOrganizationOrThrow(organizationId: string): Promise<OrganizationRecord> {
@@ -391,6 +510,11 @@ export function maskEmail(email: string): string {
   return `${email.slice(0, 1)}***${email.slice(at)}`;
 }
 
+/** A link into the wizard. Its fragment carries the organization and a single-use token — a fragment never reaches a server log or a Referer header. */
+function wizardLink(page: "verify" | "continue", organizationId: string, token: string): string {
+  return `${env.adminWebOrigin}/onboarding/${page}#org=${organizationId}&token=${token}`;
+}
+
 function toStatusDto(org: OrganizationRecord): OrganizationStatusDto {
   return {
     id: org.id,
@@ -401,5 +525,9 @@ function toStatusDto(org: OrganizationRecord): OrganizationStatusDto {
     metadataDeployedAt: org.metadataDeployedAt ? org.metadataDeployedAt.toISOString() : null,
     emailVerified: org.emailVerified,
     salesforceCallbackUrls: [env.sfOnboardingRedirectUri, env.sfOAuthRedirectUri],
+    setupStep: resolveSetupStep(org),
+    credentialsSaved: Boolean(org.sfConsumerKey) && org.hasConsumerSecret,
+    consumerKey: org.sfConsumerKey,
+    loginUrl: org.sfLoginUrl,
   };
 }

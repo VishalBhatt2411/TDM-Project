@@ -13,7 +13,7 @@ export interface PurgeResult {
 
 /**
  * Housekeeping for the platform store: short-lived credentials (OTPs, sign-in links, reset tokens,
- * refresh tokens, OAuth states) and de-duplication markers would otherwise accumulate forever.
+ * refresh tokens, OAuth states, onboarding resume links) and de-duplication markers would otherwise accumulate forever.
  * Platform-wide by design — it only removes rows that are already unusable, never live data.
  */
 export class ExpiredRowsRepository {
@@ -26,7 +26,7 @@ export class ExpiredRowsRepository {
     const unusable = { OR: [{ expiresAt: { lt: spentBefore } }, { consumedAt: { lt: spentBefore } }] };
     const unusableRevocable = { OR: [{ expiresAt: { lt: spentBefore } }, { revokedAt: { lt: spentBefore } }] };
 
-    const [otpCodes, refreshTokens, magicLoginTokens, customerPasswordTokens, staffRefreshTokens, staffOAuthStates, reminderLogs, followUpLogs] =
+    const [otpCodes, refreshTokens, magicLoginTokens, customerPasswordTokens, staffRefreshTokens, staffOAuthStates, onboardingResumeLinks, reminderLogs, followUpLogs] =
       await Promise.all([
         this.prisma.otpCode.deleteMany({ where: unusable }),
         this.prisma.refreshToken.deleteMany({ where: unusableRevocable }),
@@ -34,6 +34,7 @@ export class ExpiredRowsRepository {
         this.prisma.customerPasswordToken.deleteMany({ where: unusable }),
         this.prisma.staffRefreshToken.deleteMany({ where: unusableRevocable }),
         this.prisma.staffOAuthState.deleteMany({ where: { expiresAt: { lt: spentBefore } } }),
+        this.prisma.onboardingResumeLink.deleteMany({ where: unusable }),
         this.prisma.reminderLog.deleteMany({ where: { sentAt: { lt: claimsBefore } } }),
         this.prisma.followUpLog.deleteMany({ where: { sentAt: { lt: claimsBefore } } }),
       ]);
@@ -57,6 +58,7 @@ export class ExpiredRowsRepository {
       customerPasswordTokens: customerPasswordTokens.count,
       staffRefreshTokens: staffRefreshTokens.count,
       staffOAuthStates: staffOAuthStates.count,
+      onboardingResumeLinks: onboardingResumeLinks.count,
       reminderLogs: reminderLogs.count,
       followUpLogs: followUpLogs.count,
       unverifiedOrganizations: unverifiedOrganizations.count,

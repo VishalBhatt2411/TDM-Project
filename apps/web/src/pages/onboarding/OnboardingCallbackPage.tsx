@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
@@ -22,7 +22,12 @@ const DEPLOY_STALLED_AFTER_MS = 3 * 60_000;
 export function OnboardingCallbackPage() {
   const { organizationId } = useParams<{ organizationId: string }>();
   const navigate = useNavigate();
-  const openedAt = useRef(Date.now());
+  // State, not a clock read during render: the page only re-renders when polled data changes, so the timeout must trigger it.
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaitedTooLong(true), DEPLOY_STALLED_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   const completeMutation = useMutation({
     mutationFn: () => completeOnboarding(organizationId!),
@@ -94,7 +99,7 @@ export function OnboardingCallbackPage() {
 
   const pendingDeploy = org.connectionStatus === "connected" && !org.metadataDeployedAt;
   const deployFailed = pendingDeploy && !!org.connectionError;
-  const deployStalled = pendingDeploy && !org.connectionError && Date.now() - openedAt.current > DEPLOY_STALLED_AFTER_MS;
+  const deployStalled = pendingDeploy && !org.connectionError && waitedTooLong;
   const isDeploying = pendingDeploy && !org.connectionError && !deployStalled;
   const ready = org.connectionStatus === "connected" && !!org.metadataDeployedAt;
   const needsRetry = deployFailed || deployStalled;

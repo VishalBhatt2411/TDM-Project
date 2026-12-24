@@ -187,6 +187,23 @@ model StaffOAuthState {
   @@index([organizationId])
 }
 
+// Single-use links emailed to an organization's contact mailbox so whoever can read it can resume an INCOMPLETE
+// setup (see OnboardingService.requestResumeLink). Separate from the sign-up verification columns on Organization:
+// several links can be live at once, and none of them touches those columns until it is redeemed.
+// Only the hash of the emailed token is stored. Redeeming one consumes it and rotates the organization's setup token.
+model OnboardingResumeLink {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tokenHash      String       @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  // Set by the application (not the database clock) so the issue-rate limit is computed on one clock; see OrganizationRepository.
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
 // A client company connecting their own Salesforce org to this platform via the
 // self-service onboarding wizard (see OnboardingService). Salesforce secrets are
 // encrypted at rest (see crypto.ts) — never stored or logged in plaintext.
@@ -232,4 +249,5 @@ model Organization {
   auditLog     AuditLogEntry[]
   reminderLogs ReminderLog[]
   followUpLogs FollowUpLog[]
+  resumeLinks  OnboardingResumeLink[]
 }

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { isUUID } from "class-validator";
 
 /**
  * The API's single, validated view of its environment. Evaluated once, on first import —
@@ -38,6 +39,11 @@ export interface AppEnv {
    * operator console (/platform). Unset, the console and its API don't exist (404).
    */
   platformOperatorPasswordHash?: string;
+  /**
+   * Tenant whose Salesforce org sends every onboarding email (sign-up confirmation, resend, resume link), so the sender
+   * never depends on the request's Host header. Unset → the tenant the platform's own origin host resolves to.
+   */
+  onboardingMailOrganizationId?: string;
   /** Upstash Redis REST credentials for rate-limit counters shared across serverless instances; unset → per-instance memory. */
   upstashRedis?: { url: string; token: string };
 }
@@ -117,6 +123,12 @@ function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     errors.push("PLATFORM_OPERATOR_PASSWORD_HASH must be generated with `npm run platform:hash-password -w apps/api`.");
   }
 
+  // Ids are generated lower-case and compared as text, so an upper-case paste is normalised rather than silently never matching.
+  const onboardingMailOrganizationId = read("ONBOARDING_MAIL_ORGANIZATION_ID")?.toLowerCase();
+  if (onboardingMailOrganizationId && !isUUID(onboardingMailOrganizationId)) {
+    errors.push("ONBOARDING_MAIL_ORGANIZATION_ID must be an organization id (a UUID).");
+  }
+
   const upstashUrl = read("UPSTASH_REDIS_REST_URL");
   const upstashToken = read("UPSTASH_REDIS_REST_TOKEN");
   if (!upstashUrl !== !upstashToken) {
@@ -146,6 +158,7 @@ function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     schedulerMode,
     jobTriggerSecret: schedulerMode === "external" ? jobTriggerSecret : undefined,
     platformOperatorPasswordHash,
+    onboardingMailOrganizationId,
     upstashRedis: upstashUrl && upstashToken ? { url: upstashUrl.replace(/\/+$/, ""), token: upstashToken } : undefined,
   };
 
