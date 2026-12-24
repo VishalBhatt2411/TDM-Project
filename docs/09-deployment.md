@@ -79,7 +79,8 @@ Environment variables (Production):
 | `WEB_ORIGIN` | `https://<tenant host>` |
 | `SF_OAUTH_REDIRECT_URI` | `https://<tenant host>/api/v1/admin/auth/salesforce/callback` |
 | `SF_ONBOARDING_REDIRECT_URI` | `https://<tenant host>/api/v1/onboarding/salesforce/callback` |
-| `ONBOARDING_MAIL_ORGANIZATION_ID` | optional but recommended: the organization id (UUID) of the tenant whose Salesforce org sends every onboarding email (sign-up confirmation, resend, "continue your setup" links). Set it explicitly in production, ideally to a platform-owned tenant that sends no customer mail: all onboarding email now leaves through that one org and uses its daily Salesforce email allowance. Unset, it is the tenant of the `WEB_ORIGIN` / `ADMIN_WEB_ORIGIN` host |
+| `ONBOARDING_SMTP_USER`, `ONBOARDING_SMTP_PASSWORD` | optional, set together (production refuses to boot with only one): the platform's own mailbox for **onboarding email only** (customer mail stays on each tenant's Salesforce sender). For Gmail, turn on 2-Step Verification, create an App Password (Google Account → Security → App passwords) and use that as the password, never the account password. Optional `ONBOARDING_SMTP_HOST` (default `smtp.gmail.com`), `ONBOARDING_SMTP_PORT` (default `465`) and `ONBOARDING_MAIL_FROM_NAME` (default `TDM Platform`). Gmail caps a normal account at roughly 500 messages a day. When set, `ONBOARDING_MAIL_ORGANIZATION_ID` is not used |
+| `ONBOARDING_MAIL_ORGANIZATION_ID` | used only while no SMTP mailbox is configured; optional but recommended: the organization id (UUID) of the tenant whose Salesforce org sends every onboarding email (sign-up confirmation, resend, "continue your setup" links). Set it explicitly in production, ideally to a platform-owned tenant that sends no customer mail: all onboarding email now leaves through that one org and uses its daily Salesforce email allowance. Unset, it is the tenant of the `WEB_ORIGIN` / `ADMIN_WEB_ORIGIN` host |
 | `ANTHROPIC_API_KEY` | optional (AI licence check) |
 | `ANTHROPIC_MODEL` | optional (defaults to `claude-sonnet-5-5`) |
 | `PLATFORM_OPERATOR_PASSWORD_HASH` | optional; enables the operator console (below) |
@@ -148,6 +149,8 @@ Without `PLATFORM_OPERATOR_PASSWORD_HASH` the console and its API return 404.
 ### Troubleshooting onboarding email
 
 Log events (JSON lines carrying event names and organization ids only, never addresses or links):
+
+- `smtp_email_send_failed` (with `errorCode` and `responseCode`): `EAUTH` / 535 means Gmail refused the login — the App Password is wrong or revoked, or 2-Step Verification is off; `ETIMEDOUT` / `ECONNECTION`: the SMTP server was unreachable. `smtp_email_rejected`: the server accepted the call but not the recipient.
 
 - `onboarding_mail_sender_unresolved` (with `reason` `no_tenant` or `lookup_failed`): the platform could not pick the
   tenant that sends onboarding email, so **all onboarding email stops**. Set `ONBOARDING_MAIL_ORGANIZATION_ID`, or fix

@@ -44,6 +44,8 @@ export interface AppEnv {
    * never depends on the request's Host header. Unset → the tenant the platform's own origin host resolves to.
    */
   onboardingMailOrganizationId?: string;
+  /** The platform's own SMTP mailbox for onboarding mail (ONBOARDING_SMTP_USER + _PASSWORD, set together); unset → the pinned-Salesforce sender. */
+  onboardingSmtp?: { host: string; port: number; user: string; password: string; fromName: string };
   /** Upstash Redis REST credentials for rate-limit counters shared across serverless instances; unset → per-instance memory. */
   upstashRedis?: { url: string; token: string };
 }
@@ -129,6 +131,16 @@ function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     errors.push("ONBOARDING_MAIL_ORGANIZATION_ID must be an organization id (a UUID).");
   }
 
+  const smtpUser = read("ONBOARDING_SMTP_USER");
+  const smtpPassword = read("ONBOARDING_SMTP_PASSWORD");
+  if (!smtpUser !== !smtpPassword && isProduction) {
+    errors.push("ONBOARDING_SMTP_USER and ONBOARDING_SMTP_PASSWORD must be set together (for Gmail, an App Password).");
+  } else if (smtpUser && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(smtpUser)) {
+    errors.push("ONBOARDING_SMTP_USER must be the mailbox's email address.");
+  }
+  const smtpPort = Number(read("ONBOARDING_SMTP_PORT") ?? 465);
+  if (!Number.isInteger(smtpPort) || smtpPort <= 0 || smtpPort > 65535) errors.push("ONBOARDING_SMTP_PORT must be a valid TCP port.");
+
   const upstashUrl = read("UPSTASH_REDIS_REST_URL");
   const upstashToken = read("UPSTASH_REDIS_REST_TOKEN");
   if (!upstashUrl !== !upstashToken) {
@@ -159,6 +171,10 @@ function loadEnv(source: NodeJS.ProcessEnv): AppEnv {
     jobTriggerSecret: schedulerMode === "external" ? jobTriggerSecret : undefined,
     platformOperatorPasswordHash,
     onboardingMailOrganizationId,
+    onboardingSmtp:
+      smtpUser && smtpPassword
+        ? { host: read("ONBOARDING_SMTP_HOST") ?? "smtp.gmail.com", port: smtpPort, user: smtpUser, password: smtpPassword, fromName: read("ONBOARDING_MAIL_FROM_NAME") ?? "TDM Platform" }
+        : undefined,
     upstashRedis: upstashUrl && upstashToken ? { url: upstashUrl.replace(/\/+$/, ""), token: upstashToken } : undefined,
   };
 
